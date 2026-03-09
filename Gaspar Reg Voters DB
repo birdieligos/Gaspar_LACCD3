@@ -1,0 +1,238 @@
+library(bigrquery)
+library(curl)
+library(dplyr)
+library(lubridate)
+library(httpuv)
+library(base)
+library(googledrive)
+library(stringr)
+library(tidyr)
+library(tibble)
+library(readxl)
+library(expss)
+unloadNamespace("plyr")
+
+
+
+###  All registered voters
+
+
+###  All registered votered
+reg <- read.csv("~/Downloads/AllFlags(1).csv", stringsAsFactors = FALSE)
+
+reg <- filter(reg, RESPONSECODE == 'M13')
+
+reg <- select(reg, PDIID, STATEID, COUNTYASSIGNEDID, PRECINCT)
+
+
+
+##### demo flags 
+a <- read.csv("~/Downloads/AllFlags(2)_1of4(1).csv", stringsAsFactors = FALSE)
+b <- read.csv("~/Downloads/AllFlags(2)_2of4(1).csv", stringsAsFactors = FALSE)
+c <- read.csv("~/Downloads/AllFlags(2)_3of4(1).csv", stringsAsFactors = FALSE)
+d <- read.csv("~/Downloads/AllFlags(2)_4of4(1).csv", stringsAsFactors = FALSE)
+data <- rbind(a, b, c, d)
+
+
+data <- select(data, PDIID, RESPONSECODE)
+
+
+###
+
+
+############################################################## mapping
+# Clean
+data$RESPONSECODE_CLEAN <- trimws(sub("13$", "", data$RESPONSECODE))
+
+
+# Break out rows containing PARTY responses
+party_df <- subset(data, RESPONSECODE_CLEAN %in% c("RD", "RRR", "RI"))
+party_df$PARTY <- ifelse(party_df$RESPONSECODE_CLEAN == "RD", "DEM",
+                         ifelse(party_df$RESPONSECODE_CLEAN == "RRR", "REP", 
+                                ifelse(party_df$RESPONSECODE_CLEAN == "RI", "NPP", NA)))
+party_df <- party_df[, !(names(party_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing RACE responses
+race_df <- subset(data, RESPONSECODE_CLEAN %in% c("WHH", "AAB", "LFB", "CLP", "VLP", "APIO"))
+race_df$RACE <- ifelse(race_df$RESPONSECODE_CLEAN == "WHH", "WHITE",
+                       ifelse(race_df$RESPONSECODE_CLEAN == "AAB", "BLACK",
+                              ifelse(race_df$RESPONSECODE_CLEAN == "LFB", "LATINO",
+                                     ifelse(race_df$RESPONSECODE_CLEAN == "CLP", "CHINESE",
+                                            ifelse(race_df$RESPONSECODE_CLEAN == "VLP", "VIETNAMESE",
+                                                   ifelse(race_df$RESPONSECODE_CLEAN == "APIO", "AAPI", NA))))))
+race_df <- race_df[, !(names(race_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing AGE responses
+age_df <- subset(data, RESPONSECODE_CLEAN %in% c("EFN", "AFP"))
+age_df$AGE <- ifelse(age_df$RESPONSECODE_CLEAN == "EFN", "18 to 49",
+                     ifelse(age_df$RESPONSECODE_CLEAN == "AFP", "50 plus", NA))
+age_df <- age_df[, !(names(age_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing GENDER responses
+gender_df <- subset(data, RESPONSECODE_CLEAN %in% c("FM", "MM"))
+gender_df$GENDER <- ifelse(gender_df$RESPONSECODE_CLEAN == "FM", "FEMALE",
+                           ifelse(gender_df$RESPONSECODE_CLEAN == "MM", "MALE", NA))
+gender_df <- gender_df[, !(names(gender_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing PRIMARY_VOTE responses
+primary_vote_df <- subset(data, RESPONSECODE_CLEAN %in% c("BVR"))
+primary_vote_df$`PRIMARY_VOTE` <- "VOTED 2024 PRIMARY"
+primary_vote_df <- primary_vote_df[, !(names(primary_vote_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing PROPENSITY responses
+propensity_df <- subset(data, RESPONSECODE_CLEAN %in% c("GE", "VRU"))
+propensity_df$PROPENSITY <- ifelse(propensity_df$RESPONSECODE_CLEAN == "GE", "24G8",
+                                   ifelse(propensity_df$RESPONSECODE_CLEAN == "VRU", "No Propensity", NA))
+propensity_df <- propensity_df[, !(names(propensity_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+# Break out rows containing PDI IDEOLOGY responses
+pdi_ideology_df <- subset(data, RESPONSECODE_CLEAN %in% c("LVL", "LLL", "MOD", "CCC", "CVC"))
+pdi_ideology_df$PDI_IDEOLOGY <- ifelse(pdi_ideology_df$RESPONSECODE_CLEAN == "LVL", "0 to 15",
+                                       ifelse(pdi_ideology_df$RESPONSECODE_CLEAN == "LLL", "16 to 35",
+                                              ifelse(pdi_ideology_df$RESPONSECODE_CLEAN == "MOD", "36 to 65",
+                                                     ifelse(pdi_ideology_df$RESPONSECODE_CLEAN == "CCC", "66 to 85",
+                                                            ifelse(pdi_ideology_df$RESPONSECODE_CLEAN == "CVC", "86 to 100", NA)))))
+pdi_ideology_df <- pdi_ideology_df[, !(names(pdi_ideology_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+
+# Break out rows containing EARLY VOTE STATUS responses
+early_vote_status_df <- subset(data, RESPONSECODE_CLEAN %in% c("ARBE", "URBE", "URBEL", "URBL", "ARBL"))
+early_vote_status_df$EARLY_VOTE_STATUS <- ifelse(early_vote_status_df$RESPONSECODE_CLEAN == "ARBE", "ALWAYS EARLY",
+                                                 ifelse(early_vote_status_df$RESPONSECODE_CLEAN == "URBE", "USUALLY EARLY",
+                                                        ifelse(early_vote_status_df$RESPONSECODE_CLEAN == "URBEL", "EARLY AND LATE",
+                                                               ifelse(early_vote_status_df$RESPONSECODE_CLEAN == "URBL", "USUALLY LATE",
+                                                                      ifelse(early_vote_status_df$RESPONSECODE_CLEAN == "ARBL", "ALWAYS LATE", NA)))))
+early_vote_status_df <- early_vote_status_df[, !(names(early_vote_status_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+
+
+
+# Break out rows containing SUPPORT responses
+support_df <- subset(data, RESPONSECODE_CLEAN %in% c("SS", "LS", "U", "LO", "SO"))
+support_df$SUPPORTID <- ifelse(support_df$RESPONSECODE_CLEAN == "SS", "SS",
+                         ifelse(support_df$RESPONSECODE_CLEAN == "LS", "LS", 
+                                ifelse(support_df$RESPONSECODE_CLEAN == "U", "U",
+                                       ifelse(support_df$RESPONSECODE_CLEAN == "LO", "LO",
+                                              ifelse(support_df$RESPONSECODE_CLEAN == "SO", "SO",
+                                       NA)))))
+
+
+# Define the priority order for the support flags
+support_priority <- c("SS", "LS", "U", "LO", "SO")
+
+# Convert 'SUPPORTID' to a factor with defined levels
+support_df$SUPPORTID <- factor(support_df$SUPPORTID, levels = support_priority, ordered = TRUE)
+
+# Order by PDIID and SUPPORTID priority
+support_df <- support_df[order(support_df$PDIID, support_df$SUPPORTID), ]
+
+# Remove duplicate PDIIDs, keeping only the first occurrence which will be the highest priority
+support_df <- support_df[!duplicated(support_df$PDIID), ]
+
+# Reset the factor levels of SUPPORTID back to strings (optional)
+support_df$SUPPORTID <- as.character(support_df$SUPPORTID)
+
+
+support_df <- support_df[, !(names(support_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+
+#Break out rows containing VOTEPOWER responses
+votepower_df <- subset(data, RESPONSECODE_CLEAN %in% c("EP", "SP", "NEU", "NP", "NPAA"))
+votepower_df$VOTEPOWER <- ifelse(votepower_df$RESPONSECODE_CLEAN == "EP", "Extremely Powerful",
+                               ifelse(votepower_df$RESPONSECODE_CLEAN == "SP", "Somewhat Powerful", 
+                                      ifelse(votepower_df$RESPONSECODE_CLEAN == "NEU", "Neutral",
+                                             ifelse(votepower_df$RESPONSECODE_CLEAN == "NP", "Not Powerless",
+                                                    ifelse(votepower_df$RESPONSECODE_CLEAN == "NPAA", "No Power At All",
+                                                           NA)))))
+
+
+votepower_df <- votepower_df[, !(names(votepower_df) %in% c("RESPONSECODE", "RESPONSECODE_CLEAN"))]
+
+
+
+########################################################################################################## merge with registered voters 
+# left join
+
+regmerge <- merge(reg, party_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, race_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, age_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, gender_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, primary_vote_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, propensity_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, pdi_ideology_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, early_vote_status_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, support_df, by = "PDIID", all.x = TRUE)
+regmerge <- merge(regmerge, votepower_df, by = "PDIID", all.x = TRUE)
+
+
+# delete dup rows 
+regmerge <- regmerge[!duplicated(regmerge$PDIID), ]
+
+
+# Update columns in 'regmerge' based on the given conditions
+regmerge$PARTY[is.na(regmerge$PARTY)] <- "Other"
+regmerge$RACE[is.na(regmerge$RACE) | regmerge$RACE == ""] <- "MIXED"
+regmerge$AGE[is.na(regmerge$AGE) | regmerge$AGE == ""] <- "UNKNOWN"
+regmerge$GENDER[is.na(regmerge$GENDER) | regmerge$GENDER == ""] <- "UNSPECIFIED"
+regmerge$PRIMARY_VOTE[is.na(regmerge$PRIMARY_VOTE)] <- "DID NOT VOTE IN 24P"
+regmerge$PROPENSITY[is.na(regmerge$PROPENSITY)] <- "No Propensity"
+regmerge$PDI_IDEOLOGY[is.na(regmerge$PDI_IDEOLOGY)] <- "UNKNOWN"
+regmerge$EARLY_VOTE_STATUS[is.na(regmerge$EARLY_VOTE_STATUS)] <- "UNKNOWN"
+
+
+
+
+
+#######################################################################
+
+library(bigrquery)
+
+# Define BigQuery location
+project_id <- "slscampaigns-364520"
+dataset_id <- "CNC"
+table_id <- "CA13_Post_Election_Database"
+
+# Create a table reference
+table_ref <- bq_table(project = project_id, dataset = dataset_id, table = table_id)
+
+# Check if the table exists
+table_exists <- bq_table_exists(table_ref)
+
+# If the table exists, delete it
+if (table_exists) {
+  bq_table_delete(table_ref)
+}
+
+# Define the schema based on selected columns
+schema <- list(
+  bq_field("PDIID", "STRING"),
+  bq_field("STATEID", "INT64"),
+  bq_field("COUNTYASSIGNEDID", "STRING"),
+  bq_field("PRECINCT", "STRING"),  
+  bq_field("PARTY", "STRING"),
+  bq_field("RACE", "STRING"),
+  bq_field("AGE", "STRING"),
+  bq_field("GENDER", "STRING"),
+  bq_field("PRIMARY_VOTE", "STRING"),
+  bq_field("PROPENSITY", "STRING"),
+  bq_field("PDI_IDEOLOGY", "STRING"),
+  bq_field("EARLY_VOTE_STATUS", "STRING"),
+  bq_field("SUPPORTID", "STRING"),
+  bq_field("VOTEPOWER", "STRING")
+)
+
+# Attempt to create the BigQuery table and upload the data
+tryCatch({
+  # Create the table with the defined schema
+  bq_table_create(table_ref, fields = schema)
+  
+  # Upload the data to the newly created table
+  bq_table_upload(table_ref, values = regmerge)
+  
+  # Print a success message if the table creation and data upload are successful
+  cat("Table created and data uploaded successfully!\n")
+}, 
+error = function(e) {
+  # Print error message if an error occurs
+  cat("An error occurred:", conditionMessage(e), "\n")
+})
